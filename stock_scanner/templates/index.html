@@ -1,0 +1,295 @@
+{% extends "base.html" %}
+{% block title %}東証 初動候補スキャナー{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+
+  <!-- ── 設定パネル ── -->
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header py-3">
+        <h5 class="mb-0 text-accent">⚙️ スキャン設定</h5>
+      </div>
+      <div class="card-body">
+        <form id="scanForm">
+
+          <div class="mb-3">
+            <label class="form-label fw-semibold">対象市場</label>
+            <select class="form-select" name="markets" id="markets">
+              <option value="prime">プライム市場のみ</option>
+              <option value="standard">スタンダード市場のみ</option>
+              <option value="growth">グロース市場のみ</option>
+              <option value="prime,standard">プライム＋スタンダード</option>
+              <option value="prime,standard,growth">全市場</option>
+            </select>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small">RSI 下限</label>
+              <input type="number" class="form-control form-control-sm" name="rsi_min"
+                     value="{{ default_cfg.rsi_min }}" min="10" max="50">
+            </div>
+            <div class="col-6">
+              <label class="form-label small">RSI 上限</label>
+              <input type="number" class="form-control form-control-sm" name="rsi_max"
+                     value="{{ default_cfg.rsi_max }}" min="30" max="70">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small">25日MA乖離 下限 (%)</label>
+              <input type="number" class="form-control form-control-sm" name="ma25_dev_min"
+                     value="{{ default_cfg.ma25_dev_min }}" step="0.5">
+            </div>
+            <div class="col-6">
+              <label class="form-label small">25日MA乖離 上限 (%)</label>
+              <input type="number" class="form-control form-control-sm" name="ma25_dev_max"
+                     value="{{ default_cfg.ma25_dev_max }}" step="0.5">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small">高値からの調整 下限 (%)</label>
+              <input type="number" class="form-control form-control-sm" name="correction_min"
+                     value="{{ default_cfg.correction_min }}" step="1">
+            </div>
+            <div class="col-6">
+              <label class="form-label small">高値からの調整 上限 (%)</label>
+              <input type="number" class="form-control form-control-sm" name="correction_max"
+                     value="{{ default_cfg.correction_max }}" step="1">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <label class="form-label small">最低株価 (円)</label>
+              <input type="number" class="form-control form-control-sm" name="min_price"
+                     value="{{ default_cfg.min_price }}">
+            </div>
+            <div class="col-6">
+              <label class="form-label small">最低出来高 (株)</label>
+              <input type="number" class="form-control form-control-sm" name="min_avg_volume"
+                     value="{{ default_cfg.min_avg_volume }}">
+            </div>
+          </div>
+
+          <div class="row g-2 mb-4">
+            <div class="col-6">
+              <label class="form-label small">出来高急増閾値 (倍)</label>
+              <input type="number" class="form-control form-control-sm" name="volume_spike_threshold"
+                     value="{{ default_cfg.volume_spike_threshold }}" step="0.5">
+            </div>
+            <div class="col-6">
+              <label class="form-label small">並列スレッド数</label>
+              <input type="number" class="form-control form-control-sm" name="fetch_workers"
+                     value="{{ default_cfg.fetch_workers }}" min="1" max="20">
+            </div>
+          </div>
+
+          <div class="mb-2 form-check">
+            <input type="checkbox" class="form-check-input" id="use_fallback" name="use_fallback">
+            <label class="form-check-label small" for="use_fallback">
+              フォールバック銘柄リストを使用（JPX接続不可時）
+            </label>
+          </div>
+
+          <div class="mb-3 form-check">
+            <input type="checkbox" class="form-check-input" id="demo_mode" name="demo_mode">
+            <label class="form-check-label small text-warning" for="demo_mode">
+              🧪 デモモード（合成データで動作確認）
+            </label>
+          </div>
+
+          <button type="submit" class="btn btn-scan btn-primary w-100 mt-2" id="startBtn">
+            🔍 スキャン開始
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 説明・進捗 ── -->
+  <div class="col-lg-7">
+
+    <!-- スキャン条件説明 -->
+    <div class="card mb-4">
+      <div class="card-header py-2">
+        <h6 class="mb-0 text-accent">📋 スキャン条件</h6>
+      </div>
+      <div class="card-body py-3">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <p class="fw-semibold text-success mb-1 small">✅ 選択条件</p>
+            <ul class="small text-muted mb-0 ps-3">
+              <li>RSI 30〜55 から上向き反転</li>
+              <li>MACDゴールデンクロス直前・直後</li>
+              <li>25日MA乖離率 -5%〜+5%以内</li>
+              <li>直近高値から 10〜25% 調整済み</li>
+              <li>5日MA が上向き始め（初動）</li>
+              <li>出来高急増なし＋売り圧力低下</li>
+            </ul>
+          </div>
+          <div class="col-md-6">
+            <p class="fw-semibold text-danger mb-1 small">❌ 除外条件</p>
+            <ul class="small text-muted mb-0 ps-3">
+              <li>急落後リバウンド（DCB）</li>
+              <li>出来高を伴わない陽線</li>
+              <li>決算悪化後の一時反発</li>
+              <li>高値圏での小陽線2連</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 進捗 -->
+    <div class="card" id="progressCard" style="display:none">
+      <div class="card-header py-2">
+        <h6 class="mb-0">⏳ スキャン中...</h6>
+      </div>
+      <div class="card-body">
+        <div class="d-flex justify-content-between mb-1">
+          <small id="progressText">準備中...</small>
+          <small id="progressPct">0%</small>
+        </div>
+        <div class="progress mb-3">
+          <div class="progress-bar progress-bar-striped progress-bar-animated"
+               id="progressBar" style="width:0%"></div>
+        </div>
+        <div class="d-flex gap-3 mb-3">
+          <div class="stat-card text-center flex-fill">
+            <div class="stat-value" id="statDone">0</div>
+            <div class="small text-muted">スキャン済み</div>
+          </div>
+          <div class="stat-card text-center flex-fill">
+            <div class="stat-value" id="statTotal">0</div>
+            <div class="small text-muted">合計銘柄数</div>
+          </div>
+          <div class="stat-card text-center flex-fill">
+            <div class="stat-value text-success" id="statCandidates">0</div>
+            <div class="small text-muted">候補数</div>
+          </div>
+        </div>
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </div>
+
+    <!-- 過去のスキャン -->
+    {% if recent_scans %}
+    <div class="card mt-4">
+      <div class="card-header py-2">
+        <h6 class="mb-0 text-muted">🕘 最近のスキャン</h6>
+      </div>
+      <div class="list-group list-group-flush">
+        {% for sid, s in recent_scans %}
+        <a href="/results/{{ sid }}"
+           class="list-group-item list-group-item-action d-flex justify-content-between align-items-center"
+           style="background:#1a1d27; color:#e0e0e0; border-color:#2d3148">
+          <div>
+            <span class="badge bg-{% if s.status == 'complete' %}success{% elif s.status == 'running' %}primary{% else %}danger{% endif %} me-2">
+              {{ s.status }}
+            </span>
+            <small>{{ s.started_at[:16] }}</small>
+          </div>
+          <span class="badge bg-secondary">{{ s.candidates | length }} 候補</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let scanId = null;
+let pollInterval = null;
+
+document.getElementById('scanForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const btn = document.getElementById('startBtn');
+
+  const payload = {
+    markets: form.markets.value,
+    rsi_min: parseFloat(form.rsi_min.value),
+    rsi_max: parseFloat(form.rsi_max.value),
+    ma25_dev_min: parseFloat(form.ma25_dev_min.value),
+    ma25_dev_max: parseFloat(form.ma25_dev_max.value),
+    correction_min: parseFloat(form.correction_min.value),
+    correction_max: parseFloat(form.correction_max.value),
+    min_price: parseFloat(form.min_price.value),
+    min_avg_volume: parseFloat(form.min_avg_volume.value),
+    volume_spike_threshold: parseFloat(form.volume_spike_threshold.value),
+    fetch_workers: parseInt(form.fetch_workers.value),
+    use_fallback: form.use_fallback.checked,
+    demo_mode: form.demo_mode.checked,
+  };
+
+  btn.disabled = true;
+  btn.textContent = '⏳ 開始中...';
+
+  try {
+    const res = await fetch('/api/scan/start', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.error) { alert('エラー: ' + data.error); btn.disabled = false; btn.textContent = '🔍 スキャン開始'; return; }
+
+    scanId = data.scan_id;
+    document.getElementById('progressCard').style.display = '';
+    document.getElementById('statTotal').textContent = data.total;
+    startPolling();
+  } catch(err) {
+    alert('通信エラー: ' + err);
+    btn.disabled = false;
+    btn.textContent = '🔍 スキャン開始';
+  }
+});
+
+function startPolling() {
+  if (pollInterval) clearInterval(pollInterval);
+  pollInterval = setInterval(pollStatus, 1500);
+}
+
+async function pollStatus() {
+  if (!scanId) return;
+  try {
+    const res = await fetch('/api/scan/status/' + scanId);
+    const data = await res.json();
+    updateProgress(data);
+    if (data.status === 'complete' || data.status === 'error') {
+      clearInterval(pollInterval);
+      if (data.status === 'complete') {
+        setTimeout(() => { window.location.href = '/results/' + scanId; }, 800);
+      }
+    }
+  } catch(e) {}
+}
+
+function updateProgress(data) {
+  const pct = data.progress || 0;
+  document.getElementById('progressBar').style.width = pct + '%';
+  document.getElementById('progressPct').textContent = pct.toFixed(1) + '%';
+  document.getElementById('progressText').textContent =
+    data.status === 'complete' ? '✅ 完了！結果ページへ移動中...' :
+    `${data.done || 0} / ${data.total || 0} 銘柄処理済み`;
+  document.getElementById('statDone').textContent = data.done || 0;
+  document.getElementById('statCandidates').textContent = data.count || 0;
+
+  const logBox = document.getElementById('logBox');
+  if (data.log && data.log.length) {
+    logBox.innerHTML = data.log.slice().reverse().map(l =>
+      `<div>${l}</div>`
+    ).join('');
+  }
+}
+</script>
+{% endblock %}

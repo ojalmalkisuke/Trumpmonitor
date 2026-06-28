@@ -1,0 +1,231 @@
+{% extends "base.html" %}
+{% block title %}スキャン結果 – {{ scan_id }}{% endblock %}
+
+{% block extra_head %}
+<style>
+.score-pill {
+  display: inline-block;
+  width: 46px; height: 46px;
+  border-radius: 50%;
+  line-height: 46px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.score-a { background: #1a6e3c; color: #6fffaa; border: 2px solid #28a745; }
+.score-b { background: #5a4200; color: #ffd766; border: 2px solid #ffc107; }
+.score-c { background: #2d2d2d; color: #aaa; border: 2px solid #555; }
+.rsi-hot { color: #ff7b7b; }
+.rsi-ok  { color: #7de88e; }
+.macd-cross   { color: #28a745; font-weight: 700; }
+.macd-close   { color: #ffc107; }
+.vol-down { color: #28a745; }
+.vol-flat { color: #8a8a8a; }
+.dev-neg  { color: #ff9b9b; }
+.dev-pos  { color: #9bffab; }
+.dev-zero { color: #8a8a8a; }
+th.sortable-col { cursor: pointer; user-select: none; }
+th.sortable-col:after { content: ' ⇅'; opacity: 0.4; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- ── Summary stats ── -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <div class="stat-card text-center">
+      <div class="stat-value">{{ candidates | length }}</div>
+      <div class="small text-muted">候補銘柄数</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card text-center">
+      <div class="stat-value">{{ state.total }}</div>
+      <div class="small text-muted">スキャン銘柄数</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card text-center">
+      <div class="stat-value text-warning">
+        {% if candidates %}{{ (candidates | map(attribute='score') | list | sum / candidates | length) | round(1) }}{% else %}–{% endif %}
+      </div>
+      <div class="small text-muted">平均スコア</div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="stat-card text-center">
+      <div class="stat-value text-success">
+        {% if candidates %}{{ candidates | selectattr('just_crossed', 'equalto', true) | list | length }}{% else %}0{% endif %}
+      </div>
+      <div class="small text-muted">GC完了銘柄</div>
+    </div>
+  </div>
+</div>
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0">
+    <span class="text-accent">初動候補</span>
+    <small class="text-muted fs-6 ms-2">{{ state.get('started_at', '')[:16] }}</small>
+  </h4>
+  <div class="d-flex gap-2">
+    <a href="/" class="btn btn-outline-secondary btn-sm">← 新しいスキャン</a>
+    <button class="btn btn-outline-success btn-sm" id="downloadCsv">⬇ CSV</button>
+  </div>
+</div>
+
+{% if candidates %}
+<div class="card">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table id="resultsTable" class="table table-hover table-sm mb-0" style="font-size:0.88rem">
+        <thead>
+          <tr>
+            <th>スコア</th>
+            <th>コード</th>
+            <th>終値 (円)</th>
+            <th>25日MA乖離</th>
+            <th>高値調整</th>
+            <th>RSI</th>
+            <th>MACD状況</th>
+            <th>5日MA</th>
+            <th>出来高比</th>
+            <th>出来高傾向</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for c in candidates %}
+          <tr>
+            <td>
+              <span class="score-pill {% if c.score >= 70 %}score-a{% elif c.score >= 45 %}score-b{% else %}score-c{% endif %}">
+                {{ c.score }}
+              </span>
+            </td>
+            <td>
+              <a href="https://finance.yahoo.co.jp/quote/{{ c.code }}.T" target="_blank" class="ticker-link">
+                {{ c.code }}
+              </a>
+            </td>
+            <td>{{ "%.0f"|format(c.close) }}</td>
+            <td class="{% if c.ma25_dev < -2 %}dev-neg{% elif c.ma25_dev > 2 %}dev-pos{% else %}dev-zero{% endif %}">
+              {{ "%+.1f"|format(c.ma25_dev) }}%
+            </td>
+            <td>
+              <span class="badge bg-secondary">-{{ "%.1f"|format(c.correction) }}%</span>
+            </td>
+            <td class="{% if c.rsi < 35 %}rsi-hot{% else %}rsi-ok{% endif %}">
+              {{ "%.1f"|format(c.rsi) }}
+            </td>
+            <td>
+              {% if c.just_crossed %}
+                <span class="macd-cross">✓ GC完了</span>
+              {% else %}
+                <span class="macd-close">≈ GC直前</span>
+              {% endif %}
+              <br>
+              <small class="text-muted">Hist:{{ "%+.3f"|format(c.macd_hist) }}</small>
+            </td>
+            <td>
+              <small>
+                {{ "%.0f"|format(c.sma5) }}<br>
+                <span class="text-muted">MA25: {{ "%.0f"|format(c.sma25) }}</span>
+              </small>
+            </td>
+            <td class="{% if c.vol_ratio < 0.8 %}vol-down{% elif c.vol_ratio > 2 %}text-warning{% else %}vol-flat{% endif %}">
+              {{ "%.2f"|format(c.vol_ratio) }}x
+            </td>
+            <td class="{% if c.vol_trend == '↓' %}vol-down{% else %}vol-flat{% endif %}">
+              {{ c.vol_trend }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Legend -->
+<div class="row g-3 mt-3">
+  <div class="col-12">
+    <div class="card">
+      <div class="card-body py-2">
+        <div class="row g-2 small text-muted">
+          <div class="col-md-3">
+            <span class="score-pill score-a" style="width:28px;height:28px;line-height:28px;font-size:0.7rem">70+</span>
+            強い候補（上位3つを優先）
+          </div>
+          <div class="col-md-3">
+            <span class="score-pill score-b" style="width:28px;height:28px;line-height:28px;font-size:0.7rem">45+</span>
+            中程度の候補
+          </div>
+          <div class="col-md-3">
+            <span class="macd-cross">✓ GC完了</span> = MACDゴールデンクロス済み
+          </div>
+          <div class="col-md-3">
+            <span class="macd-close">≈ GC直前</span> = ヒストグラム改善中
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% else %}
+<div class="card">
+  <div class="card-body text-center py-5">
+    <h4 class="text-muted">条件を満たす銘柄が見つかりませんでした</h4>
+    <p class="text-muted">条件を緩めて再スキャンしてください</p>
+    <a href="/" class="btn btn-primary">← 設定を変更する</a>
+  </div>
+</div>
+{% endif %}
+
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+// DataTables
+$(document).ready(function() {
+  $('#resultsTable').DataTable({
+    order: [[0, 'desc']],
+    pageLength: 50,
+    language: {
+      search: '検索:',
+      lengthMenu: '_MENU_ 件表示',
+      info: '_TOTAL_ 件中 _START_ ～ _END_ 件表示',
+      paginate: { next: '次', previous: '前' },
+      emptyTable: 'データなし',
+    },
+    columnDefs: [
+      { orderable: false, targets: [6, 9] }
+    ]
+  });
+});
+
+// CSV download
+document.getElementById('downloadCsv').addEventListener('click', () => {
+  const table = document.querySelector('#resultsTable');
+  if (!table) return;
+
+  const rows = [];
+  const headers = Array.from(table.querySelectorAll('thead th')).map(th => th.textContent.trim());
+  rows.push(headers.join(','));
+
+  table.querySelectorAll('tbody tr').forEach(tr => {
+    const cells = Array.from(tr.querySelectorAll('td')).map(td =>
+      '"' + td.textContent.trim().replace(/"/g, '""') + '"'
+    );
+    rows.push(cells.join(','));
+  });
+
+  const blob = new Blob(['﻿' + rows.join('\n')], {type: 'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'scan_results_{{ scan_id }}.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+});
+</script>
+{% endblock %}
